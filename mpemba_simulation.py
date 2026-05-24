@@ -53,6 +53,9 @@ H_SCALE_FACTOR  = 1.4         # Non-linear scaling exponent for ΔT
                                # h_eff = H_BASE * (1 + |ΔT/ΔT_ref|^H_SCALE_FACTOR)
 DELTA_T_REF     = 20.0        # Reference ΔT for scaling (°C)
 
+# Boundary Layer Proxy
+SURFACE_RESISTIVITY = 0.001   # Boundary layer proxy (R_s) that throttles convection based on internal temperature gradient
+
 # Numerical solver
 NX              = 51          # Number of spatial grid points
 DT              = 0.5         # Time step (s)  — Crank-Nicolson is unconditionally stable
@@ -62,14 +65,20 @@ T_MAX           = 7200.0      # Maximum simulation time (s)  — 2 hours
 # HELPER FUNCTIONS
 # ============================================================================
 
-def effective_h(T_surface: float) -> float:
+def effective_h(T_surface: float, T_subsurface: float, dx: float) -> float:
     """
     Dynamic heat-transfer coefficient that scales non-linearly with the
-    temperature differential between the water surface and ambient air.
-    Simulates stronger convection currents at higher ΔT.
+    temperature differential between the water surface and ambient air,
+    and is dynamically throttled by the boundary surface resistivity (R_s)
+    as a function of the internal temperature gradient.
     """
     delta_T = abs(T_surface - T_AMBIENT)
-    return H_BASE * (1.0 + (delta_T / DELTA_T_REF) ** H_SCALE_FACTOR)
+    h_base_dynamic = H_BASE * (1.0 + (delta_T / DELTA_T_REF) ** H_SCALE_FACTOR)
+    
+    # Throttle by surface resistivity and temperature gradient
+    gradient = abs(T_surface - T_subsurface) / dx
+    h_eff = h_base_dynamic / (1.0 + SURFACE_RESISTIVITY * gradient)
+    return h_eff
 
 
 def evaporation_mass_loss_rate(T_surface: float) -> float:
@@ -180,7 +189,7 @@ def run_simulation(T_init: float, label: str):
         rhs[0] = T[0]  # will be overwritten by BC
 
         # Top BC: convective Robin condition
-        h = effective_h(T[-1])
+        h = effective_h(T[-1], T[-2], dx)
         Bi = h * dx / THERMAL_COND  # Biot number at surface
 
         # Robin BC: -k dT/dx = h(T_s - T_amb)
@@ -279,26 +288,26 @@ def main():
     # ------ Top panel: Temperature ------
     ax.set_facecolor("#161b22")
 
-    ax.plot(t1 / 60, T1, color="#58a6ff", linewidth=2.4,
+    ax.plot(t1 / 60, T1, color="#f97583", linewidth=2.4,
             label=f"Initial {T_INIT_COLD}°C", zorder=3)
-    ax.plot(t2 / 60, T2, color="#f97583", linewidth=2.4,
+    ax.plot(t2 / 60, T2, color="#58a6ff", linewidth=2.4,
             label=f"Initial {T_INIT_HOT}°C", zorder=3)
 
     # Freezing markers
     if tf1 != np.inf:
-        ax.axvline(tf1 / 60, color="#58a6ff", linestyle="--", alpha=0.4, linewidth=1)
-        ax.plot(tf1 / 60, 0, "D", color="#58a6ff", markersize=10, zorder=5,
+        ax.axvline(tf1 / 60, color="#f97583", linestyle="--", alpha=0.4, linewidth=1)
+        ax.plot(tf1 / 60, 0, "D", color="#f97583", markersize=10, zorder=5,
                 markeredgecolor="white", markeredgewidth=1.2)
     if tf2 != np.inf:
-        ax.axvline(tf2 / 60, color="#f97583", linestyle="--", alpha=0.4, linewidth=1)
-        ax.plot(tf2 / 60, 0, "D", color="#f97583", markersize=10, zorder=5,
+        ax.axvline(tf2 / 60, color="#58a6ff", linestyle="--", alpha=0.4, linewidth=1)
+        ax.plot(tf2 / 60, 0, "D", color="#58a6ff", markersize=10, zorder=5,
                 markeredgecolor="white", markeredgewidth=1.2)
 
     ax.axhline(T_FREEZE, color="#8b949e", linestyle=":", alpha=0.5,
                linewidth=1, label="0°C (freezing)")
 
     ax.set_ylabel("Average Temperature (°C)", fontsize=13, color="#c9d1d9", labelpad=10)
-    ax.set_title("Mpemba Effect — Cooling Curves with Evaporative Mass Loss",
+    ax.set_title("Thermodynamic Cooling Curves and Phase Change Transition",
                  fontsize=16, color="#f0f6fc", fontweight="bold", pad=15)
 
     ax.tick_params(colors="#8b949e", labelsize=11)
@@ -329,9 +338,9 @@ def main():
 
     # ------ Bottom panel: Mass ------
     ax2.set_facecolor("#161b22")
-    ax2.plot(t1 / 60, m1 * 1000, color="#58a6ff", linewidth=1.8,
+    ax2.plot(t1 / 60, m1 * 1000, color="#f97583", linewidth=1.8,
              label=f"{T_INIT_COLD}°C mass", alpha=0.8)
-    ax2.plot(t2 / 60, m2 * 1000, color="#f97583", linewidth=1.8,
+    ax2.plot(t2 / 60, m2 * 1000, color="#58a6ff", linewidth=1.8,
              label=f"{T_INIT_HOT}°C mass", alpha=0.8)
 
     ax2.set_xlabel("Time (minutes)", fontsize=13, color="#c9d1d9", labelpad=10)
